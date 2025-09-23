@@ -1,0 +1,44 @@
+---
+- name: setup and configure SAP HANA DB
+  hosts: tag_sap_hana_db
+  become: true
+  vars:
+    ansible_connection: community.aws.aws_ssm
+    ansible_aws_ssm_retries: 10
+    ansible_aws_ssm_bucket_name: "{{ lookup('amazon.aws.aws_ssm', '/ansible/ssm/bucket') }}"
+    ansible_aws_ssm_region: "{{ lookup('amazon.aws.aws_ssm', '/ansible/ssm/region') }}"
+    aws_s3_region: "{{ lookup('amazon.aws.aws_ssm', '/ansible/ssm/region') }}"
+  pre_tasks:
+    - name: retrieve passwords from AWS Systems Manager Parameter Store
+      ansible.builtin.set_fact:
+        hanapassword: "{{ lookup('amazon.aws.aws_ssm', '/sap/hana/adminpasswd') }}"
+        b1admin_password: "{{ lookup('amazon.aws.aws_ssm', '/sap/hana/b1/adminpasswd') }}"
+        domain_user_password: "{{ lookup('amazon.aws.aws_ssm', 'domainuserpassword') }}"
+      tags: [ 'b1', 'sap', 'hana', always]
+  roles:
+    - {
+        role: sap_hana_db,
+        hana_private_ip: "{{ hostvars[inventory_hostname]['private_ip_address'] }}",
+        sld_windows_domain_action: skip,
+        primary_dc_ip: '',
+        domain: '',
+        domain_user: 'b1',
+        domainuserpassword: "{{ domain_user_password }}",
+        hostname: "{{ hostvars[inventory_hostname]['tags']['Name'] }}",
+        password_system_user: "{{ hanapassword }}",
+        tags: ['b1', 'sap', 'hana']
+    }
+
+- name: setup and configure SAP HANA Windows
+  hosts: tag_sap_hana_win
+  vars:
+    ansible_connection: community.aws.aws_ssm
+    ansible_shell_type: powershell
+    ansible_aws_ssm_retries: 10
+    ansible_aws_ssm_bucket_name: "{{ lookup('amazon.aws.aws_ssm', '/ansible/ssm/bucket') }}"
+    ansible_aws_ssm_region: "{{ lookup('amazon.aws.aws_ssm', '/ansible/ssm/region') }}"
+  roles:
+    - {
+        role: sap_hana_win,
+        tags: ['sap_hana_win']
+    }

@@ -1,0 +1,20 @@
+roles:
+  - name: sap_hana_win
+    src: git@github.com:SapphireSystems/ansible-b1-windows-os-prep.git
+    version: main
+    scm: git
+    
+  - name: sap_hana_db
+    src: git@github.com:SapphireSystems/ansible-sap-b1-hana.git
+    version: main
+    scm: git
+
+  - name: primary_domain_controller
+    src: git@github.com:SapphireSystems/ansible-primary-domain-controller.git
+    version: main
+    scm: git
+    
+  - name: secondary_domain_controller
+    src: git@github.com:SapphireSystems/ansible-secondary-domain-controller.git
+    version: main
+    scm: git

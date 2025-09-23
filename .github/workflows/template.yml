@@ -1,0 +1,407 @@
+### variables to be updated per customer:
+###   1. CUSTOMER_ACCT
+###   2. AWS_REGION
+
+name: 'customer-onboarding-workflow'
+
+on:
+  push:
+    branches:
+      - "main"
+    paths:
+      - 'terraform/template/**'
+  pull_request:
+    branches:    
+      - main
+    paths:
+      - 'terraform/template/**'
+  workflow_dispatch:
+
+env:
+  AWS_REGION: eu-west-2
+  ASSUME_ROLE: "arn:aws:iam::231639157514:role/github-oidc"
+  CUSTOMER_ACCT: "093887375120"
+  TF_DIRECTORY: "./terraform/template"
+  AWS_SSM_BUCKET: 093887375120-ansible-ssm
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+jobs:
+  checkov:
+    name: Checkov
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v3
+      - name: Set up Python 3.8
+        uses: actions/setup-python@v4
+        with:
+          python-version: 3.8
+      - name: Test with Checkov
+        id: checkov
+        uses: bridgecrewio/checkov-action@master
+        with:
+          directory: ./terraform
+          framework: terraform
+          skip_check: CKV_AWS_126,CKV_AWS_135,CKV_AWS_8,CKV_AWS_144,CKV_AWS_18,CKV_AWS_19,CKV_AWS_145,CKV_AWS_21,CKV2_AWS_34 # optional: skip a specific check_id. can be comma separated list
+
+  infracost:
+    name: Infracost
+    needs: checkov
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    env:
+      TF_ROOT: .
+
+    steps:
+      - name: Load SSH Private Key
+        uses: webfactory/ssh-agent@v0.5.4
+        with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Setup Infracost
+        uses: infracost/actions/setup@v2
+        with:
+          api-key: ${{ secrets.INFRACOST_API_KEY }}
+
+      - name: Checkout base branch
+        uses: actions/checkout@v3
+        with:
+          ref: '${{ github.event.pull_request.base.ref }}'
+
+      - name: Generate Infracost cost estimate baseline
+        env:
+          INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
+        run: |
+          infracost breakdown --path=${{ env.TF_ROOT}} \
+                              --format=json \
+                              --out-file=/tmp/infracost-base.json
+
+      - name: Checkout PR branch
+        uses: actions/checkout@v3
+
+      - name: Generate Infracost diff
+        env:
+            INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
+        run: |
+          infracost diff --path=${{ env.TF_ROOT}} \
+                        --format=json \
+                        --compare-to=/tmp/infracost-base.json \
+                        --out-file=/tmp/infracost.json
+
+      - name: Post Infracost comment
+        env:
+          INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
+        run: |
+            infracost comment github --path=/tmp/infracost.json \
+                                    --repo=$GITHUB_REPOSITORY \
+                                    --github-token=${{github.token}} \
+                                    --pull-request=${{github.event.pull_request.number}} \
+                                    --behavior=update
+
+  terraform_plan:
+    name: 'Terraform Plan'
+    # needs: [infracost, checkov]
+    needs: [infracost]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ env.TF_DIRECTORY}}
+
+    steps:
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@v2
+
+    - name: Load SSH Private Key
+      uses: webfactory/ssh-agent@v0.5.4
+      with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+    - name: Checkout
+      uses: actions/checkout@v3
+
+    - name: Configure AWS Credentials
+      uses: aws-actions/configure-aws-credentials@v1
+      with:
+        role-to-assume: ${{ env.ASSUME_ROLE }}
+        role-session-name: actionsrolesession
+        aws-region: ${{ env.AWS_REGION }}
+
+    - name: Terraform Init
+      id: init
+      run: terraform init
+
+    - name: Terraform Format
+      id: fmt
+      run: terraform fmt -check
+
+    - name: Terraform Validate
+      id: validate
+      run: terraform validate
+
+    - name: TFLint
+      id: tflint
+      uses: reviewdog/action-tflint@master
+      with:
+        github_token: ${{ secrets.github_token }}
+        level: info
+        filter_mode: "nofilter"
+        working_directory: ${{ env.TF_DIRECTORY}} # Optional. Change working directory
+        reporter: github-pr-review # Optional. Change reporter
+        fail_on_error: "false" # Optional. Fail action if errors are found
+        working-directory: ${{ env.TF_DIRECTORY}}
+
+    - name: Terraform Destroy
+      id: destroy
+      run: terraform destroy -auto-approve -input=false
+
+    - name: Terraform Plan
+      id: plan
+      run: terraform plan -no-color -input=false
+      continue-on-error: true
+      working-directory: ${{ env.TF_DIRECTORY}}
+
+    - name: Update Pull Request
+      uses: actions/github-script@v6
+      if: github.event_name == 'pull_request'
+      env:
+        PLAN: "terraform\n${{ steps.plan.outputs.stdout }}"
+      with:
+        script: |
+          const output = `#### Terraform Format and Style 🖌\`${{ steps.fmt.outcome }}\`
+          #### Terraform Initialization ⚙️\`${{ steps.init.outcome }}\`
+          #### Terraform Plan 📖\`${{ steps.plan.outcome }}\`
+          #### Terraform Validation 🤖\`${{ steps.validate.outcome }}\`
+
+          <details><summary> Show Plan</summary>
+
+          \`\`\`\n
+          ${process.env.PLAN}
+          \`\`\`
+
+          </details>
+
+          *Pushed by: @${{ github.actor }}, Action: \`${{ github.event_name }}\`*`;
+
+          github.rest.issues.createComment({
+            issue_number: context.issue.number,
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            body: output
+          })
+
+    - name: Terraform Plan Status
+      if: steps.plan.outcome == 'failure'
+      run: exit 1
+
+  terraform_apply:
+    name: 'Terraform Apply'
+    runs-on: ubuntu-latest
+    # needs: [terraform_plan]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    # remove when pipeline is stable
+    # if: github.event_name == 'pull_request'
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ env.TF_DIRECTORY}}
+
+    steps:
+    - name: Load SSH Private Key
+      uses: webfactory/ssh-agent@v0.5.4
+      with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+    - name: Checkout
+      uses: actions/checkout@v3
+
+    - name: Configure AWS Credentials
+      uses: aws-actions/configure-aws-credentials@v1
+      with:
+        role-to-assume: ${{ env.ASSUME_ROLE }}
+        role-session-name: actionsrolesession
+        aws-region: ${{ env.AWS_REGION }}
+
+    - name: Terraform Init
+      id: init
+      run: terraform init
+
+    - name: Terraform Apply
+      id: apply
+      run: terraform apply -auto-approve -input=false
+
+  configure_dcs:
+    name: 'Configure Domain Controllers'
+    runs-on: 'self-hosted'
+    timeout-minutes: 180
+    continue-on-error: true
+    needs: [terraform_apply]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    # remove when pipeline is stable
+    # if: github.event_name == 'pull_request'
+    outputs:
+      job-status: ${{ job.status }}
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: ./ansible
+
+    steps:
+    - name: Load SSH Private Key
+      uses: webfactory/ssh-agent@v0.5.4
+      with:
+        ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+    - name: Checkout
+      uses: actions/checkout@v3
+
+    - name: Configure AWS Credentials
+      uses: aws-actions/configure-aws-credentials@v1
+      with:
+        role-to-assume: "arn:aws:iam::${{ env.CUSTOMER_ACCT }}:role/github-oidc"
+        role-session-name: actionsrolesession
+        role-duration-seconds: 10800 # 3 hours
+        aws-region: ${{ env.AWS_REGION }}
+
+    - uses: actions/setup-python@v4
+      with:
+        python-version: '3.10.1'
+        cache: 'pip'
+        
+    - run: pip install -r requirements.txt
+
+    - name: Install requirements
+      run: |
+        ansible-galaxy install -r ./roles/requirements.yml
+
+    - name: Install roles from private repositories
+      run: |
+        ansible-galaxy install -r ./roles/roles.yml
+
+    - name: Check primary dc role contents
+      run: |
+        cd /home/runner/.ansible/roles/primary_domain_controller
+        ls -ahl
+
+    - name: Check secondary dc role contents
+      run: |
+        cd /home/runner/.ansible/roles/secondary_domain_controller
+        ls -ahl
+        
+    - name: Run Playbook
+      run: |
+        ansible-playbook -i ./inventory/aws_ec2.yml ./new_customer_build_dcs.yml -vvv
+        
+  configure_sap:
+    name: 'Configure SAP HANA DB'
+    runs-on: 'self-hosted'
+    timeout-minutes: 180
+    needs: [terraform_apply]
+    continue-on-error: true
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    # remove when pipeline is stable
+    # if: github.event_name == 'pull_request'
+    outputs:
+      job-status: ${{ job.status }}
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: ./ansible
+
+    steps:
+    - name: Load SSH Private Key
+      uses: webfactory/ssh-agent@v0.5.4
+      with:
+        ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+    - name: Checkout
+      uses: actions/checkout@v3
+
+    - name: Configure AWS Credentials
+      uses: aws-actions/configure-aws-credentials@v1
+      with:
+        role-to-assume: "arn:aws:iam::${{ env.CUSTOMER_ACCT }}:role/github-oidc"
+        role-session-name: actionsrolesession
+        role-duration-seconds: 10800 # 3 hours
+        aws-region: ${{ env.AWS_REGION }}
+
+    - uses: actions/setup-python@v4
+      with:
+        python-version: '3.10.1'
+        cache: 'pip'
+        
+    - run: pip install -r requirements.txt
+
+    - name: Install requirements
+      run: |
+        ansible-galaxy install -r ./roles/requirements.yml
+
+    - name: Install roles from private repositories
+      run: |
+        ansible-galaxy install -r ./roles/roles.yml
+
+    - name: Check role contents
+      run: |
+        cd /home/runner/.ansible/roles/sap_hana_win
+        ls -ahl
+
+    - name: Check role contents
+      run: |
+        cd /home/runner/.ansible/roles/sap_hana_db
+        ls -ahl
+
+    - name: Run Playbook
+      run: |
+        ansible-playbook -i ./inventory/aws_ec2.yml ./new_customer_build_app.yml -vvv
+
+  # terraform_destroy:
+  #   name: 'Terraform Destroy'
+  #   runs-on: ubuntu-latest
+  #   timeout-minutes: 120
+  #   needs: [terraform_apply,configure_dcs,configure_sap]
+  #   # if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+  #   if : ${{ (github.ref == 'refs/heads/main' && github.event_name == 'push') && ((needs.configure_dcs.outputs.job-status  == 'failure') || (needs.configure_sap.outputs.job-status  == 'failure')) }}
+  #   # remove when pipeline is stable
+  #   # needs: [infracost, checkov,terraform_plan,terraform_apply,configure_dcs,configure_sap]
+  #   # if : ${{ (github.event_name == 'pull_request') && ((needs.configure_dcs.outputs.job-status  == 'failure') || (needs.configure_sap.outputs.job-status  == 'failure')) }}
+  #   defaults:
+  #     run:
+  #       shell: bash
+  #       working-directory: ${{ env.TF_DIRECTORY}}
+
+  #   steps:
+  #   - name: Load SSH Private Key
+  #     uses: webfactory/ssh-agent@v0.5.4
+  #     with:
+  #         ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+  #   - name: Checkout
+  #     uses: actions/checkout@v3
+
+  #   - name: Configure AWS Credentials
+  #     uses: aws-actions/configure-aws-credentials@v1
+  #     with:
+  #       role-to-assume: ${{ env.ASSUME_ROLE }}
+  #       role-session-name: actionsrolesession
+  #       aws-region: ${{ env.AWS_REGION }}
+  #   - name: show previous jobs status
+  #     run: |
+  #         echo "configure_dcs status - ${{needs.configure_dcs.outputs.job-status}}"
+  #         echo "configure_sap status - ${{needs.configure_sap.outputs.job-status}}"
+    
+  #   - name: Terraform Init
+  #     id: init
+  #     run: terraform init
+
+  #   - name: Terraform Destroy
+  #     id: destroy
+  #     run: terraform destroy -auto-approve -input=false

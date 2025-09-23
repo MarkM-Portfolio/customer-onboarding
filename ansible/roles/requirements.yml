@@ -1,0 +1,19 @@
+# collections:
+#   - name: community.aws
+#     version: 5.0.0
+#   - name: community.general
+#     version: 5.5.0
+#   - name: amazon.aws
+#     version: 5.0.0
+#   - name: ansible.windows
+#     version: 1.10.0
+#   - name: community.windows
+#     version: 1.11.0
+    
+    
+collections:
+  - name: community.aws
+  - name: community.general
+  - name: amazon.aws
+  - name: ansible.windows
+  - name: community.windows
