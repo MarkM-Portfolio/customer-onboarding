@@ -36,7 +36,7 @@ jobs:
     continue-on-error: true
     if: github.event_name == 'pull_request'
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v5
       - name: Set up Python 3.8
         uses: actions/setup-python@v4
         with:
@@ -69,7 +69,7 @@ jobs:
           api-key: ${{ secrets.INFRACOST_API_KEY }}
 
       - name: Checkout base branch
-        uses: actions/checkout@v3
+        uses: actions/checkout@v5
         with:
           ref: '${{ github.event.pull_request.base.ref }}'
 
@@ -82,7 +82,7 @@ jobs:
                               --out-file=/tmp/infracost-base.json
 
       - name: Checkout PR branch
-        uses: actions/checkout@v3
+        uses: actions/checkout@v5
 
       - name: Generate Infracost diff
         env:
@@ -124,7 +124,7 @@ jobs:
           ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
     - name: Checkout
-      uses: actions/checkout@v3
+      uses: actions/checkout@v5
 
     - name: Configure AWS Credentials
       uses: aws-actions/configure-aws-credentials@v1
@@ -220,7 +220,7 @@ jobs:
           ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
     - name: Checkout
-      uses: actions/checkout@v3
+      uses: actions/checkout@v5
 
     - name: Configure AWS Credentials
       uses: aws-actions/configure-aws-credentials@v1
@@ -261,7 +261,7 @@ jobs:
         ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
     - name: Checkout
-      uses: actions/checkout@v3
+      uses: actions/checkout@v5
 
     - name: Configure AWS Credentials
       uses: aws-actions/configure-aws-credentials@v1
@@ -324,7 +324,7 @@ jobs:
         ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
     - name: Checkout
-      uses: actions/checkout@v3
+      uses: actions/checkout@v5
 
     - name: Configure AWS Credentials
       uses: aws-actions/configure-aws-credentials@v1
@@ -385,7 +385,7 @@ jobs:
   #         ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
   #   - name: Checkout
-  #     uses: actions/checkout@v3
+  #     uses: actions/checkout@v5
 
   #   - name: Configure AWS Credentials
   #     uses: aws-actions/configure-aws-credentials@v1
