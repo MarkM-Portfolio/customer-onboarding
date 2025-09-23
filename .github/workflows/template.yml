@@ -38,7 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@v3
       - name: Set up Python 3.8
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v6
         with:
           python-version: 3.8
       - name: Test with Checkov
@@ -271,7 +271,7 @@ jobs:
         role-duration-seconds: 10800 # 3 hours
         aws-region: ${{ env.AWS_REGION }}
 
-    - uses: actions/setup-python@v4
+    - uses: actions/setup-python@v6
       with:
         python-version: '3.10.1'
         cache: 'pip'
@@ -334,7 +334,7 @@ jobs:
         role-duration-seconds: 10800 # 3 hours
         aws-region: ${{ env.AWS_REGION }}
 
-    - uses: actions/setup-python@v4
+    - uses: actions/setup-python@v6
       with:
         python-version: '3.10.1'
         cache: 'pip'
