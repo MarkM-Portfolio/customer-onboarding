@@ -127,7 +127,7 @@ jobs:
       uses: actions/checkout@v3
 
     - name: Configure AWS Credentials
-      uses: aws-actions/configure-aws-credentials@v1
+      uses: aws-actions/configure-aws-credentials@v6
       with:
         role-to-assume: ${{ env.ASSUME_ROLE }}
         role-session-name: actionsrolesession
@@ -223,7 +223,7 @@ jobs:
       uses: actions/checkout@v3
 
     - name: Configure AWS Credentials
-      uses: aws-actions/configure-aws-credentials@v1
+      uses: aws-actions/configure-aws-credentials@v6
       with:
         role-to-assume: ${{ env.ASSUME_ROLE }}
         role-session-name: actionsrolesession
@@ -264,7 +264,7 @@ jobs:
       uses: actions/checkout@v3
 
     - name: Configure AWS Credentials
-      uses: aws-actions/configure-aws-credentials@v1
+      uses: aws-actions/configure-aws-credentials@v6
       with:
         role-to-assume: "arn:aws:iam::${{ env.CUSTOMER_ACCT }}:role/github-oidc"
         role-session-name: actionsrolesession
@@ -327,7 +327,7 @@ jobs:
       uses: actions/checkout@v3
 
     - name: Configure AWS Credentials
-      uses: aws-actions/configure-aws-credentials@v1
+      uses: aws-actions/configure-aws-credentials@v6
       with:
         role-to-assume: "arn:aws:iam::${{ env.CUSTOMER_ACCT }}:role/github-oidc"
         role-session-name: actionsrolesession
@@ -388,7 +388,7 @@ jobs:
   #     uses: actions/checkout@v3
 
   #   - name: Configure AWS Credentials
-  #     uses: aws-actions/configure-aws-credentials@v1
+  #     uses: aws-actions/configure-aws-credentials@v6
   #     with:
   #       role-to-assume: ${{ env.ASSUME_ROLE }}
   #       role-session-name: actionsrolesession
